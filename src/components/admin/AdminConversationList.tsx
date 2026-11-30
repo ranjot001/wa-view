@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Conversation, ConversationStatus, ConversationWithProfile } from "@/lib/types";
 import { formatPhone } from "@/lib/format";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { SignOutButton } from "./SignOutButton";
+import type { StaffMember } from "@/lib/staff";
 import type { ActivityRow } from "@/app/api/admin/activity/route";
 import {
   downloadCsv,
@@ -24,8 +25,14 @@ const STATUS_META: Record<ConversationStatus, { label: string; cls: string }> = 
   closed: { label: "Closed", cls: "bg-neutral-100 text-neutral-400" },
 };
 
-type Filter = ConversationStatus | "all" | "mine";
-const FILTERS: Filter[] = ["all", "mine", "pending_human", "human", "bot", "closed"];
+type Filter = ConversationStatus | "all" | "mine" | "unassigned";
+const OWNER_FILTERS: Filter[] = ["all", "mine", "unassigned", "pending_human", "human", "bot", "closed"];
+const AGENT_FILTERS: Filter[] = ["all", "pending_human", "human", "bot", "closed"];
+const FILTER_LABEL: Record<"all" | "mine" | "unassigned", string> = {
+  all: "All",
+  mine: "Mine",
+  unassigned: "Unassigned",
+};
 
 const PRESETS: { key: RangePreset; label: string }[] = [
   { key: "any", label: "Any time" },
@@ -48,11 +55,17 @@ export function AdminConversationList({
   initial,
   adminName,
   adminId,
+  isOwner,
+  staff,
 }: {
   initial: ConversationWithProfile[];
   adminName: string;
   adminId: string;
+  isOwner: boolean;
+  staff: StaffMember[];
 }) {
+  const staffName = useMemo(() => new Map(staff.map((s) => [s.id, s.name])), [staff]);
+  const FILTERS = isOwner ? OWNER_FILTERS : AGENT_FILTERS;
   const supabase = useMemo(() => createClient(), []);
   const [list, setList] = useState(initial);
   const [filter, setFilter] = useState<Filter>("all");
@@ -70,8 +83,49 @@ export function AdminConversationList({
     [preset, customFrom, customTo]
   );
   const reqId = useRef(0);
+  const listRef = useRef(list);
+  listRef.current = list;
+  const [gen, setGen] = useState(0); // bump to rebuild the realtime channel
+
+  // A chat we haven't seen (new, or just assigned to this agent): fetch it with its profile.
+  async function loadProfile(conversationId: string) {
+    const { data } = await supabase
+      .from("conversations")
+      .select("*, profile:profiles!conversations_user_id_fkey(id,phone,display_name)")
+      .eq("id", conversationId)
+      .maybeSingle<ConversationWithProfile>();
+    if (data) setList((prev) => prev.map((c) => (c.id === data.id ? { ...c, profile: data.profile } : c)));
+  }
+
+  // Full refresh: after reconnecting or returning to the tab, so nothing is stale.
+  const refresh = useCallback(async () => {
+    let q = supabase
+      .from("conversations")
+      .select("*, profile:profiles!conversations_user_id_fkey(id,phone,display_name)")
+      .order("last_message_at", { ascending: false, nullsFirst: false });
+    if (!isOwner) q = q.eq("assigned_admin", adminId);
+    const { data } = await q.returns<ConversationWithProfile[]>();
+    if (data) setList(data);
+  }, [supabase, isOwner, adminId]);
 
   useEffect(() => {
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      void refresh();
+      const ch = supabase.getChannels().find((c) => c.topic === "realtime:admin:conversations");
+      if (!ch || ch.state !== "joined") setGen((g) => g + 1);
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [supabase, refresh]);
+
+  useEffect(() => {
+    let disposed = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("admin:conversations", { config: { private: true } })
       .on(
@@ -79,6 +133,11 @@ export function AdminConversationList({
         { event: "*", schema: "public", table: "conversations" },
         (payload) => {
           const row = payload.new as Conversation;
+          if (!isOwner && row.assigned_admin !== adminId) {
+            setList((prev) => prev.filter((c) => c.id !== row.id));
+            return;
+          }
+          if (!listRef.current.some((c) => c.id === row.id)) void loadProfile(row.id);
           setList((prev) => {
             const existing = prev.find((c) => c.id === row.id);
             const merged: ConversationWithProfile = existing
@@ -91,11 +150,20 @@ export function AdminConversationList({
           });
         }
       )
-      .subscribe();
+      .subscribe((state) => {
+        if (disposed) return;
+        if (state === "SUBSCRIBED" && gen > 0) void refresh();
+        if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") {
+          retry = setTimeout(() => !disposed && setGen((g) => g + 1), 3000);
+        }
+      });
     return () => {
+      disposed = true;
+      if (retry) clearTimeout(retry);
       supabase.removeChannel(channel);
     };
-  }, [supabase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabase, gen]);
 
   // Load activity for the selected range. While the range includes "now", refresh it
   // (debounced) whenever the inbox updates in realtime so today's counts stay current.
@@ -132,7 +200,11 @@ export function AdminConversationList({
   const q = query.trim().toLowerCase();
   const qDigits = q.replace(/\D/g, "");
   const shown = list.filter((c) => {
-    if (filter === "mine" ? c.assigned_admin !== adminId : filter !== "all" && c.status !== filter) {
+    if (filter === "mine") {
+      if (c.assigned_admin !== adminId) return false;
+    } else if (filter === "unassigned") {
+      if (c.assigned_admin) return false;
+    } else if (filter !== "all" && c.status !== filter) {
       return false;
     }
     if (range && !activity?.has(c.id)) return false;
@@ -148,20 +220,22 @@ export function AdminConversationList({
   function exportCsv() {
     const name = (c: ConversationWithProfile) => c.profile?.display_name ?? "";
     const phone = (c: ConversationWithProfile) => formatPhone(c.profile?.phone);
+    const owner = (c: ConversationWithProfile) =>
+      c.assigned_admin ? staffName.get(c.assigned_admin) ?? "Staff" : "Unassigned";
     if (range && activity) {
       downloadCsv(
         `contacts_${rangeSlug(range)}.csv`,
-        ["Name", "Phone", "Messages", "First message", "Last message", "Status"],
+        ["Name", "Phone", "Messages", "First message", "Last message", "Status", "Assigned to"],
         shown.map((c) => {
           const a = activity.get(c.id)!;
-          return [name(c), phone(c), a.messages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label];
+          return [name(c), phone(c), a.messages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label, owner(c)];
         })
       );
     } else {
       downloadCsv(
         `contacts_all_${toInputDate(new Date())}.csv`,
-        ["Name", "Phone", "Last activity", "Status"],
-        shown.map((c) => [name(c), phone(c), csvTime(c.last_message_at), STATUS_META[c.status].label])
+        ["Name", "Phone", "Last activity", "Status", "Assigned to"],
+        shown.map((c) => [name(c), phone(c), csvTime(c.last_message_at), STATUS_META[c.status].label, owner(c)])
       );
     }
   }
@@ -172,17 +246,27 @@ export function AdminConversationList({
         <div>
           <h1 className="font-semibold">Support Inbox</h1>
           <p className="text-xs text-[var(--gold-300)]/80">
-            Signed in as {adminName}
+            {adminName} · {isOwner ? "Admin" : "Agent"}
             {waiting > 0 && ` · ${waiting} waiting for an agent`}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            href="/admin/settings"
-            className="rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20"
-          >
-            Settings
-          </Link>
+          {isOwner && (
+            <>
+              <Link
+                href="/admin/staff"
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20"
+              >
+                Staff
+              </Link>
+              <Link
+                href="/admin/settings"
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20"
+              >
+                Settings
+              </Link>
+            </>
+          )}
           <SignOutButton />
         </div>
       </header>
@@ -205,7 +289,7 @@ export function AdminConversationList({
               filter === f ? "bg-[var(--wa-header)] text-white" : "bg-neutral-100 text-neutral-600"
             }`}
           >
-            {f === "all" ? "All" : f === "mine" ? "Mine" : STATUS_META[f].label}
+            {f === "all" || f === "mine" || f === "unassigned" ? FILTER_LABEL[f] : STATUS_META[f].label}
           </button>
         ))}
       </div>
@@ -317,9 +401,20 @@ export function AdminConversationList({
                     )}
                   </p>
                 </div>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
-                  {meta.label}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
+                    {meta.label}
+                  </span>
+                  {isOwner && (
+                    <span className="max-w-[120px] truncate text-[11px] text-neutral-500">
+                      {c.assigned_admin
+                        ? c.assigned_admin === adminId
+                          ? "👤 You"
+                          : `👤 ${staffName.get(c.assigned_admin) ?? "Agent"}`
+                        : "Unassigned"}
+                    </span>
+                  )}
+                </div>
               </Link>
             </li>
           );

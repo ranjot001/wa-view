@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import type { Message } from "@/lib/types";
+import type { UiMessage } from "./useRealtimeMessages";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { CheckDouble, FileIcon } from "@/components/ui/Icons";
 import { VoiceMessage } from "./VoiceMessage";
@@ -11,9 +11,12 @@ export function MessageBubble({
   m: raw,
   mine,
   label,
+  onRetry,
 }: {
-  m: Message;
+  m: UiMessage;
   mine: boolean;
+  // Tap handler for a message that failed to send.
+  onRetry?: (m: UiMessage) => void;
   // Sender name shown at the top of incoming bubbles (e.g. the book name for the bot).
   label?: string;
 }) {
@@ -63,14 +66,32 @@ export function MessageBubble({
 
         <span className="float-right ml-2 mt-1 flex select-none items-center gap-1 text-[10px] text-neutral-500">
           <LocalTime iso={m.created_at} />
-          {mine && (
+          {mine && m.pending === "sending" && <ClockIcon />}
+          {mine && !m.pending && (
             <CheckDouble
               className="h-3.5 w-3.5"
               style={{ color: m.read_at ? "var(--wa-tick)" : "#9aa0a6" }}
             />
           )}
         </span>
+        {m.pending === "failed" && (
+          <button
+            onClick={() => onRetry?.(m)}
+            className="mt-1 block w-full text-right text-[12px] font-semibold text-red-600"
+          >
+            ⚠ Not sent · Tap to retry
+          </button>
+        )}
       </div>
     </div>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3 w-3" aria-label="Sending">
+      <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
   );
 }

@@ -4,13 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LOBBY, privateChannel, type RingPayload } from "@/lib/call/session";
+import { agentLobby } from "@/lib/call/constants";
 import { CallScreen } from "@/components/call/CallScreen";
 import { useCall } from "@/components/call/useCall";
 import { startTone } from "@/components/call/tones";
 
 // Mounted across the admin inbox: listens for customers ringing, shows the
 // incoming-call screen, and runs the agent side of the call.
-export function AdminCallCenter() {
+// Admins listen on the shared lobby (every call); agents on their own channel (calls
+// from chats assigned to them).
+export function AdminCallCenter({ staffId, isOwner }: { staffId: string; isOwner: boolean }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const { session, acceptCall, close } = useCall(supabase);
@@ -22,7 +25,7 @@ export function AdminCallCenter() {
   busy.current = !!session && ["connecting", "connected"].includes(session.state);
 
   useEffect(() => {
-    const lobby = privateChannel(supabase, LOBBY);
+    const lobby = privateChannel(supabase, isOwner ? LOBBY : agentLobby(staffId));
     lobby
       .on("broadcast", { event: "ring" }, ({ payload }) => {
         const p = payload as RingPayload;
@@ -36,7 +39,7 @@ export function AdminCallCenter() {
     return () => {
       supabase.removeChannel(lobby);
     };
-  }, [supabase]);
+  }, [supabase, isOwner, staffId]);
 
   // Ringtone while a call is waiting to be answered.
   useEffect(() => {

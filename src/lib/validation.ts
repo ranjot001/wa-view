@@ -12,6 +12,7 @@ export const messageSchema = z.object({
   mediaUrl: z.string().url().optional(),
   mediaType: z.enum(["image", "audio", "file"]).optional(),
   replyTo: z.string().uuid().optional(),
+  clientId: z.string().uuid().optional(), // de-duplicates retried sends
 });
 
 export const adminReplySchema = z.object({
@@ -19,11 +20,7 @@ export const adminReplySchema = z.object({
   body: z.string().trim().max(4000).optional(),
   mediaUrl: z.string().url().optional(),
   mediaType: z.enum(["image", "audio", "file"]).optional(),
-});
-
-export const conversationActionSchema = z.object({
-  conversationId: z.string().uuid(),
-  action: z.enum(["claim", "release", "close", "reopen"]),
+  clientId: z.string().uuid().optional(),
 });
 
 // Compose E.164 from a national number + configured country code.

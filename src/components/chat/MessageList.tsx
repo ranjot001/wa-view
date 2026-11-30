@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Message, SenderType } from "@/lib/types";
+import type { SenderType } from "@/lib/types";
+import type { UiMessage } from "./useRealtimeMessages";
 import { dayKey } from "@/lib/format";
 import { LocalTime, useMounted } from "@/components/ui/LocalTime";
 import { MessageBubble } from "./MessageBubble";
@@ -16,8 +17,10 @@ export function MessageList({
   startedWith,
   botName,
   loggedInAs,
+  onRetry,
 }: {
-  messages: Message[];
+  messages: UiMessage[];
+  onRetry?: (m: UiMessage) => void;
   mineSide: SenderType;
   typing?: boolean;
   // Customer view: "Chat started with <support name>" chip + agent-joined notice.
@@ -61,7 +64,7 @@ export function MessageList({
             {i === 0 && startedWith && <Chip tone="sys">Chat started with 💻 {startedWith}</Chip>}
             {i === 0 && loggedInAs && <LoggedInChip phone={loggedInAs} />}
             {agentJoined && <Chip tone="sys">Support agent joined the conversation</Chip>}
-            <MessageBubble m={m} mine={mine} label={label} />
+            <MessageBubble m={m} mine={mine} label={label} onRetry={onRetry} />
           </div>
         );
       })}

@@ -3,12 +3,15 @@
 export type ConversationStatus = "bot" | "pending_human" | "human" | "closed";
 export type SenderType = "user" | "bot" | "admin";
 export type MediaType = "image" | "audio" | "file";
+export type StaffRole = "admin" | "agent";
 
 export interface Profile {
   id: string;
   phone: string | null;
   display_name: string | null;
   is_admin: boolean;
+  staff_role: StaffRole | null;
+  email: string | null;
   created_at: string;
   last_seen_at: string | null;
 }

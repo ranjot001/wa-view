@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { uploadChatMedia } from "@/lib/upload";
 import type { Conversation, Message } from "@/lib/types";
@@ -10,7 +10,9 @@ import { InstallBanner } from "./InstallBanner";
 import { InstallModal } from "./InstallModal";
 import { MessageList } from "./MessageList";
 import { Composer } from "./Composer";
-import { useRealtimeMessages } from "./useRealtimeMessages";
+import { tempMessage, useRealtimeMessages, type UiMessage } from "./useRealtimeMessages";
+import { ConnectionBar, Toast } from "./ConnectionBar";
+import { newClientId, postJsonReliably } from "@/lib/net";
 import { useCall } from "@/components/call/useCall";
 import { CallScreen } from "@/components/call/CallScreen";
 import { LogoTile } from "@/components/ui/Logo";
@@ -46,7 +48,8 @@ export function ChatClient({
   customerPhone: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const { messages, upsert, status } = useRealtimeMessages(
+  const { messages, upsert, status, connected, addPending, failPending, retryPending, confirmPending } =
+    useRealtimeMessages(
     supabase,
     conversation.id,
     initialMessages,
@@ -54,6 +57,8 @@ export function ChatClient({
   );
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const clearToast = useCallback(() => setToast(null), []);
   const [showInstall, setShowInstall] = useState(false);
   const call = useCall(supabase);
   const pwa = usePwaInstall();
@@ -71,43 +76,74 @@ export function ChatClient({
     return () => clearTimeout(t);
   }, [pwa.ready, pwa.installed]);
 
-  // Clear the typing indicator once a bot/admin reply lands.
+  // Clear the typing indicator once a bot/admin reply lands (or give up after a while).
   useEffect(() => {
     const last = messages[messages.length - 1];
     if (last && last.sender_type !== "user") setTyping(false);
   }, [messages]);
+  useEffect(() => {
+    if (!typing) return;
+    const t = setTimeout(() => setTyping(false), 45_000);
+    return () => clearTimeout(t);
+  }, [typing]);
 
-  async function post(payload: Record<string, unknown>) {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversationId: conversation.id, ...payload }),
-    });
-    if (!res.ok) {
+  // Each send keeps its payload (with a stable clientId) so "tap to retry" can't duplicate.
+  const [outbox] = useState(() => new Map<string, Record<string, unknown>>());
+
+  async function deliver(tempId: string) {
+    const payload = outbox.get(tempId);
+    if (!payload) return;
+    try {
+      const res = await postJsonReliably("/api/chat", { conversationId: conversation.id, ...payload });
+      const data = (await res.json().catch(() => ({}))) as {
+        userMessage?: Message;
+        botMessage?: Message;
+        botPending?: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        failPending(tempId);
+        setTyping(false);
+        setToast(data.error || "Message not sent");
+        return;
+      }
+      outbox.delete(tempId);
+      if (data.userMessage) confirmPending(tempId, data.userMessage);
+      if (data.botMessage) upsert(data.botMessage);
+      else if (!data.botPending) setTyping(false); // no automatic reply — an agent will answer
+    } catch {
+      failPending(tempId);
       setTyping(false);
-      const { error } = await res.json().catch(() => ({ error: "Failed to send" }));
-      alert(error || "Failed to send message");
-      return;
     }
-    const data = (await res.json()) as { userMessage?: Message; botMessage?: Message };
-    if (data.userMessage) upsert(data.userMessage);
-    if (data.botMessage) upsert(data.botMessage);
-    else setTyping(false); // no automatic reply — an agent will answer
   }
 
-  async function sendText(body: string) {
+  function send(payload: Record<string, unknown>, preview: UiMessage) {
+    outbox.set(preview.id, { ...payload, clientId: newClientId() });
+    addPending(preview);
     if (status === "bot") setTyping(true);
-    await post({ body });
+    void deliver(preview.id);
+  }
+
+  function retry(m: UiMessage) {
+    retryPending(m.id);
+    if (status === "bot") setTyping(true);
+    void deliver(m.id);
+  }
+
+  function sendText(body: string) {
+    send({ body }, tempMessage(conversation.id, "user", { body }));
   }
 
   async function sendMedia(file: Blob) {
     setBusy(true);
     try {
       const { url, mediaType } = await uploadChatMedia(supabase, conversation.id, file);
-      if (status === "bot") setTyping(true);
-      await post({ mediaUrl: url, mediaType });
+      send(
+        { mediaUrl: url, mediaType },
+        tempMessage(conversation.id, "user", { body: null, media_url: url, media_type: mediaType })
+      );
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Upload failed");
+      setToast(e instanceof Error ? e.message : "Upload failed — check your connection");
     } finally {
       setBusy(false);
     }
@@ -148,9 +184,11 @@ export function ChatClient({
       {/* Conversation pane */}
       <section className="flex min-w-0 flex-1 flex-col">
         <ChatHeader bookName={bookName} supportName={supportName} status={status} onCall={startCall} />
+        <ConnectionBar connected={connected} />
         <InstallBanner bookName={bookName} onInstall={() => setShowInstall(true)} />
         <MessageList
           messages={messages}
+          onRetry={retry}
           mineSide="user"
           typing={typing}
           startedWith={supportName}
@@ -166,6 +204,7 @@ export function ChatClient({
         />
       </section>
 
+      <Toast text={toast} onDone={clearToast} />
       {showInstall && <InstallModal bookName={bookName} onClose={() => setShowInstall(false)} />}
 
       {call.session && (

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { settingsSchema } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  const ctx = await requireAdmin();
+  const ctx = await requireOwner();
   if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const parsed = settingsSchema.safeParse(await req.json().catch(() => null));

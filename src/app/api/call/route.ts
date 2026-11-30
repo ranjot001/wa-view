@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, staffCanAccess } from "@/lib/auth";
 import { broadcast, rateLimit } from "@/lib/security";
-import { LOBBY } from "@/lib/call/constants";
+import { LOBBY, agentLobby } from "@/lib/call/constants";
 import { formatPhone } from "@/lib/format";
 
 export const runtime = "nodejs";
@@ -25,7 +25,10 @@ export async function POST(req: Request) {
   const body = parsed.data;
 
   if (body.action === "decline") {
-    if (!(await requireAdmin())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const ctx = await requireAdmin();
+    if (!ctx || !(await staffCanAccess(ctx, body.conversationId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     await broadcast(`call:${body.conversationId}`, "decline", { from: "agent" });
     return NextResponse.json({ ok: true });
   }
@@ -44,15 +47,25 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const { data: conversation } = await admin
     .from("conversations")
-    .select("id, status, profile:profiles!conversations_user_id_fkey(phone, display_name)")
+    .select("id, status, assigned_admin, profile:profiles!conversations_user_id_fkey(phone, display_name)")
     .eq("user_id", user.id)
-    .maybeSingle<{ id: string; status: string; profile: { phone: string | null; display_name: string | null } | null }>();
+    .maybeSingle<{
+      id: string;
+      status: string;
+      assigned_admin: string | null;
+      profile: { phone: string | null; display_name: string | null } | null;
+    }>();
   if (!conversation) return NextResponse.json({ error: "No conversation" }, { status: 404 });
   if (conversation.status === "closed" && body.action === "ring") {
     return NextResponse.json({ error: "This chat is closed" }, { status: 409 });
   }
 
   const label = conversation.profile?.display_name || formatPhone(conversation.profile?.phone) || "Customer";
-  await broadcast(LOBBY, body.action, { conversationId: conversation.id, label });
+  // Admins always hear it; the assigned agent (if any) too.
+  const payload = { conversationId: conversation.id, label };
+  await Promise.all([
+    broadcast(LOBBY, body.action, payload),
+    conversation.assigned_admin ? broadcast(agentLobby(conversation.assigned_admin), body.action, payload) : null,
+  ]);
   return NextResponse.json({ ok: true });
 }

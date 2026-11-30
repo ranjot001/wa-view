@@ -46,13 +46,11 @@ export default async function ChatPage() {
 
   // Ensure a conversation exists for this user. Customers can't write tables directly
   // (migration 0003), so create it with the service role, scoped to this user's id.
-  let { data: conversation } = await supabase
-    .from("conversations")
-    .select("*")
-    .eq("user_id", user.id)
-    .maybeSingle<Conversation>();
-
-  const settings = await getSettings();
+  const [{ data: existing }, settings] = await Promise.all([
+    supabase.from("conversations").select("*").eq("user_id", user.id).maybeSingle<Conversation>(),
+    getSettings(),
+  ]);
+  let conversation = existing;
 
   if (!conversation) {
     conversation = await ensureConversation(user.id, renderWelcome(settings));
@@ -62,12 +60,15 @@ export default async function ChatPage() {
     throw new Error("Could not create conversation");
   }
 
-  const { data: messages } = await supabase
+  // Newest messages only, so long chats still open fast.
+  const { data: latest } = await supabase
     .from("messages")
     .select("*")
     .eq("conversation_id", conversation.id)
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
+    .limit(200)
     .returns<Message[]>();
+  const messages = (latest ?? []).reverse();
 
   return (
     <ChatClient

@@ -23,6 +23,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // API routes check the user themselves (and can refresh the session cookie), so skip
+  // the extra round trip to Supabase Auth here — it was doubling the cost of every send.
+  if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
+
   const { response, supabase, user } = await updateSession(request);
   const { pathname } = request.nextUrl;
 

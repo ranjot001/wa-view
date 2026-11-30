@@ -74,10 +74,12 @@ export async function GET(req: Request) {
   const ids = [...agg.keys()];
   const rows: ActivityRow[] = [];
   for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await admin
+    let q = admin
       .from("conversations")
       .select("id, status, profile:profiles!conversations_user_id_fkey(phone, display_name)")
-      .in("id", ids.slice(i, i + 200))
+      .in("id", ids.slice(i, i + 200));
+    if (!ctx.isOwner) q = q.eq("assigned_admin", ctx.user.id); // agents: only their chats
+    const { data, error } = await q
       .returns<{ id: string; status: ConversationStatus; profile: { phone: string | null; display_name: string | null } | null }[]>();
     if (error) return NextResponse.json({ error: "Query failed" }, { status: 500 });
     for (const c of data) {

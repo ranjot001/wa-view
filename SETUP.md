@@ -40,17 +40,21 @@ cp .env.example .env.local   # already created; fill in values
 - Set `ANTHROPIC_API_KEY`. `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`.
 - Tune the bot persona in `src/lib/ai/systemPrompt.ts`.
 
-## 4. Admin accounts
-Customers sign in with just their number, which is **not verified**, so admins use
-email + password instead (number-only login refuses admin accounts).
+## 4. Staff accounts (admins + agents)
+Run `supabase/migrations/0005_staff_and_reliability.sql` (after 0001–0004).
 
-For each agent: Supabase → Authentication → Users → **Add user** → email + password
-(tick "Auto confirm"). Then in the SQL editor:
+Admins sign in at `/admin` with email + password (customers' number-only login refuses
+staff accounts). An admin manages the team at **/admin/staff**:
+- **Admin** — sees every chat, assigns chats ("Assign to" on a chat), manages staff and settings.
+- **Agent** — sees only the chats assigned to them; incoming calls ring only for those chats.
+- **Remove** blocks the login and sends their open chats back to the waiting queue.
+
+The very first admin still has to be made by hand: Supabase → Authentication → Users →
+**Add user** (tick "Auto confirm"), then in the SQL editor:
 ```sql
-update public.profiles set is_admin = true, display_name = 'Agent name'
-where id = (select id from auth.users where email = 'agent@example.com');
+update public.profiles set is_admin = true, staff_role = 'admin', display_name = 'Owner'
+where id = (select id from auth.users where email = 'owner@example.com');
 ```
-They sign in at `/admin`. To remove an agent, set `is_admin = false` or delete the user.
 
 ## 5. Run
 ```bash
