@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BackIcon } from "@/components/ui/Icons";
 import type { StaffMember } from "@/lib/staff";
 import type { StaffRole } from "@/lib/types";
@@ -13,7 +13,7 @@ const ROLE_HELP: Record<StaffRole, string> = {
 
 export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: string }) {
   const [staff, setStaff] = useState(initial);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "agent" as StaffRole });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "agent" as StaffRole, refCode: "" });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetFor, setResetFor] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
   async function create(e: React.FormEvent) {
     e.preventDefault();
     const ok = await call("POST", form, `${form.name} can now sign in at /admin with ${form.email}`);
-    if (ok) setForm({ name: "", email: "", password: "", role: "agent" });
+    if (ok) setForm({ name: "", email: "", password: "", role: "agent", refCode: "" });
   }
 
   const label = "mb-1 block text-sm font-semibold text-neutral-700";
@@ -84,6 +84,16 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
             <p className="mt-1 text-xs text-neutral-500">Share it with them privately. You can reset it any time.</p>
           </div>
           <div>
+            <label className={label} htmlFor="s-ref">Ad link name <span className="font-normal text-neutral-400">(optional)</span></label>
+            <div className="flex items-center rounded-xl border border-neutral-200 bg-white focus-within:border-[var(--olive)]">
+              <span className="pl-3 text-sm text-neutral-400">/r/</span>
+              <input id="s-ref" className="w-full rounded-xl bg-transparent px-1 py-2.5 text-[15px] outline-none" value={form.refCode}
+                onChange={(e) => setForm({ ...form, refCode: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })}
+                placeholder="made from the name if left empty" maxLength={30} />
+            </div>
+            <p className="mt-1 text-xs text-neutral-500">Customers who open this link are assigned to this person automatically.</p>
+          </div>
+          <div>
             <span className={label}>Role</span>
             <div className="grid gap-2 sm:grid-cols-2">
               {(["agent", "admin"] as StaffRole[]).map((r) => (
@@ -110,7 +120,8 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
         <section className="rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold">Team ({staff.length})</h2>
           <p className="mt-1 text-sm text-neutral-500">
-            Assign chats from the chat screen (“Assign to”). Agents only see what you give them.
+            Assign chats from the chat screen (“Assign to”), or give each person their ad link —
+            customers who come through it are assigned to them automatically. You still see every chat.
           </p>
           <ul className="mt-4 divide-y">
             {staff.map((s) => (
@@ -134,6 +145,11 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
                     <option value="admin">Admin</option>
                   </select>
                 </div>
+                <AgentLink
+                  member={s}
+                  disabled={saving}
+                  onSave={(code) => call("PATCH", { id: s.id, refCode: code }, code ? `Link updated: /r/${code}` : "Link removed")}
+                />
                 <div className="mt-2 flex flex-wrap gap-2 pl-[52px] text-sm">
                   {resetFor === s.id ? (
                     <>
@@ -195,5 +211,82 @@ function RemoveButton({ name, onConfirm, disabled }: { name: string; onConfirm: 
       <button disabled={disabled} onClick={onConfirm} className="rounded-lg bg-red-600 px-3 py-1 text-white">Yes, remove</button>
       <button onClick={() => setArmed(false)} className="px-1 text-neutral-500">No</button>
     </span>
+  );
+}
+
+// The member's ad link with copy + edit. Customers opening it are assigned to them.
+function AgentLink({
+  member,
+  disabled,
+  onSave,
+}: {
+  member: StaffMember;
+  disabled: boolean;
+  onSave: (code: string | null) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(member.refCode ?? "");
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  const url = member.refCode ? `${origin}/r/${member.refCode}` : "";
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  }
+
+  if (editing) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-2 pl-[52px] text-sm">
+        <span className="text-neutral-400">/r/</span>
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+          maxLength={30}
+          placeholder="e.g. rahul"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1"
+        />
+        <button
+          disabled={disabled}
+          onClick={async () => {
+            if (await onSave(value || null)) setEditing(false);
+          }}
+          className="rounded-lg bg-[var(--wa-header)] px-3 py-1 text-white"
+        >
+          Save
+        </button>
+        <button onClick={() => setEditing(false)} className="px-2 py-1 text-neutral-500">Cancel</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 pl-[52px] text-sm">
+      {member.refCode ? (
+        <>
+          <code className="min-w-0 max-w-full truncate rounded-md bg-neutral-100 px-2 py-1 text-[13px] text-neutral-700">
+            {url || `/r/${member.refCode}`}
+          </code>
+          <button onClick={copy} className="rounded-lg border border-neutral-200 px-2.5 py-1 font-medium hover:bg-neutral-50">
+            {copied ? "Copied ✓" : "Copy link"}
+          </button>
+        </>
+      ) : (
+        <span className="text-neutral-400">No ad link</span>
+      )}
+      <button
+        onClick={() => {
+          setValue(member.refCode ?? "");
+          setEditing(true);
+        }}
+        className="text-[var(--wa-header)] underline-offset-2 hover:underline"
+      >
+        {member.refCode ? "Edit" : "Add link"}
+      </button>
+    </div>
   );
 }

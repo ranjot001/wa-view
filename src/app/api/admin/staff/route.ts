@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { listStaff } from "@/lib/staff";
+import { listStaff, suggestRefCode } from "@/lib/staff";
 
 export const runtime = "nodejs";
 
@@ -21,13 +21,19 @@ const email = z
   .refine((e) => !e.endsWith("@sprinter.local"), "That email domain is reserved");
 const password = z.string().min(8, "Password must be at least 8 characters").max(72);
 const name = z.string().trim().min(1, "Name is required").max(40);
+const refCode = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,29}$/, "Link name: 2–30 letters, numbers or dashes");
 
-const createSchema = z.object({ name, email, password, role });
+const createSchema = z.object({ name, email, password, role, refCode: refCode.optional().or(z.literal("")) });
 const updateSchema = z.object({
   id: z.string().uuid(),
   name: name.optional(),
   role: role.optional(),
   password: password.optional(),
+  refCode: refCode.nullable().optional(), // null clears the link
 });
 const deleteSchema = z.object({ id: z.string().uuid() });
 
@@ -43,8 +49,11 @@ export async function POST(req: Request) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? "Invalid request");
   const { name, email, password, role } = parsed.data;
+  const code = parsed.data.refCode || (await suggestRefCode(name));
 
   const admin = createAdminClient();
+  const { data: clash } = await admin.from("profiles").select("id").eq("ref_code", code).maybeSingle();
+  if (clash) return bad(`The link name "${code}" is already used`);
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
@@ -61,7 +70,7 @@ export async function POST(req: Request) {
   // The auth trigger creates the profile row; mark it as staff.
   const { error: pErr } = await admin
     .from("profiles")
-    .upsert({ id: data.user.id, is_admin: true, staff_role: role, display_name: name, email });
+    .upsert({ id: data.user.id, is_admin: true, staff_role: role, display_name: name, email, ref_code: code });
   if (pErr) {
     await admin.auth.admin.deleteUser(data.user.id);
     return bad("Could not create the account", 500);
@@ -74,18 +83,20 @@ export async function PATCH(req: Request) {
   if (!ctx) return bad("Forbidden", 403);
   const parsed = updateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? "Invalid request");
-  const { id, name, role, password } = parsed.data;
+  const { id, name, role, password, refCode: code } = parsed.data;
   if (id === ctx.user.id && role && role !== "admin") return bad("You can't remove your own admin role");
 
   const admin = createAdminClient();
   const { data: target } = await admin.from("profiles").select("id").eq("id", id).eq("is_admin", true).maybeSingle();
   if (!target) return bad("Staff member not found", 404);
 
-  if (name || role) {
-    const patch: Record<string, string> = {};
+  if (name || role || code !== undefined) {
+    const patch: Record<string, string | null> = {};
     if (name) patch.display_name = name;
     if (role) patch.staff_role = role;
+    if (code !== undefined) patch.ref_code = code;
     const { error } = await admin.from("profiles").update(patch).eq("id", id);
+    if (error?.code === "23505") return bad(`The link name "${code}" is already used`);
     if (error) return bad("Update failed", 500);
   }
   if (password) {
@@ -108,7 +119,7 @@ export async function DELETE(req: Request) {
   // (every staff check reads is_admin), and send their open chats back to the queue.
   const { error: banErr } = await admin.auth.admin.updateUserById(id, { ban_duration: "876000h" });
   if (banErr) return bad("Could not remove access", 500);
-  await admin.from("profiles").update({ is_admin: false, staff_role: null }).eq("id", id);
+  await admin.from("profiles").update({ is_admin: false, staff_role: null, ref_code: null }).eq("id", id);
   await admin
     .from("conversations")
     .update({ assigned_admin: null, status: "pending_human" })

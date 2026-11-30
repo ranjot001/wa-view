@@ -3,6 +3,8 @@ import { env } from "@/lib/env";
 import { nationalPhoneSchema, toE164 } from "@/lib/validation";
 import { signInByPhone } from "@/lib/phoneLogin";
 import { clientIp, rateLimit } from "@/lib/security";
+import { assignFromLink, normalizeRefCode, REF_COOKIE } from "@/lib/conversation";
+import { cookies } from "next/headers";
 
 export const runtime = "nodejs";
 
@@ -22,11 +24,18 @@ export async function POST(req: Request) {
     return NextResponse.json(TOO_MANY, { status: 429 });
   }
 
-  const { error, status } = await signInByPhone(toE164(p.data, env.defaultCountryCode()));
+  const { error, status, userId } = await signInByPhone(toE164(p.data, env.defaultCountryCode()));
   if (error) {
     if (status && status < 500) return NextResponse.json({ error }, { status });
     console.error("[api/login]", error);
     return NextResponse.json({ error: "Could not sign in — please try again" }, { status: 500 });
+  }
+  // Came in through an agent's ad link (/r/<code>): assign the chat to them.
+  const jar = await cookies();
+  const code = normalizeRefCode(jar.get(REF_COOKIE)?.value ?? "");
+  if (code && userId) {
+    await assignFromLink(userId, code).catch((e) => console.error("[api/login] agent link:", e));
+    jar.delete(REF_COOKIE);
   }
   return NextResponse.json({ ok: true });
 }

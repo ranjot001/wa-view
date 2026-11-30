@@ -225,17 +225,17 @@ export function AdminConversationList({
     if (range && activity) {
       downloadCsv(
         `contacts_${rangeSlug(range)}.csv`,
-        ["Name", "Phone", "Messages", "First message", "Last message", "Status", "Assigned to"],
+        ["Name", "Phone", "Messages", "First message", "Last message", "Status", "Assigned to", "Came from link"],
         shown.map((c) => {
           const a = activity.get(c.id)!;
-          return [name(c), phone(c), a.messages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label, owner(c)];
+          return [name(c), phone(c), a.messages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label, owner(c), c.ref_code ?? ""];
         })
       );
     } else {
       downloadCsv(
         `contacts_all_${toInputDate(new Date())}.csv`,
-        ["Name", "Phone", "Last activity", "Status", "Assigned to"],
-        shown.map((c) => [name(c), phone(c), csvTime(c.last_message_at), STATUS_META[c.status].label, owner(c)])
+        ["Name", "Phone", "Last activity", "Status", "Assigned to", "Came from link"],
+        shown.map((c) => [name(c), phone(c), csvTime(c.last_message_at), STATUS_META[c.status].label, owner(c), c.ref_code ?? ""])
       );
     }
   }
@@ -405,6 +405,11 @@ export function AdminConversationList({
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
                     {meta.label}
                   </span>
+                  {c.ref_code && (
+                    <span className="max-w-[120px] truncate rounded bg-sky-50 px-1.5 text-[11px] text-sky-700" title="Came in through this ad link">
+                      🔗 {c.ref_code}
+                    </span>
+                  )}
                   {isOwner && (
                     <span className="max-w-[120px] truncate text-[11px] text-neutral-500">
                       {c.assigned_admin

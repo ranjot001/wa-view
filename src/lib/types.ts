@@ -11,6 +11,7 @@ export interface Profile {
   display_name: string | null;
   is_admin: boolean;
   staff_role: StaffRole | null;
+  ref_code: string | null;
   email: string | null;
   created_at: string;
   last_seen_at: string | null;
@@ -21,6 +22,7 @@ export interface Conversation {
   user_id: string;
   status: ConversationStatus;
   assigned_admin: string | null;
+  ref_code: string | null; // agent link the customer arrived through (/r/<code>)
   last_message_at: string | null;
   created_at: string;
 }

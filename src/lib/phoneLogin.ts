@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 //
 // Finds or creates the phone user, rotates it to a fresh random password, and signs in
 // on the server so the session cookies land on the response.
-export async function signInByPhone(e164: string): Promise<{ error?: string; status?: number }> {
+export async function signInByPhone(e164: string): Promise<{ error?: string; status?: number; userId?: string }> {
   const admin = createAdminClient();
   const password = randomBytes(24).toString("base64url");
   const digits = e164.replace(/^\+/, "");
@@ -46,7 +46,7 @@ export async function signInByPhone(e164: string): Promise<{ error?: string; sta
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: error.message };
-  return {};
+  return { userId: data.user?.id };
 }
