@@ -7,6 +7,7 @@ import { generateBotReply, keywordHandoff } from "@/lib/ai/client";
 import { isOwnMediaUrl, rateLimit } from "@/lib/security";
 import type { Conversation, Message } from "@/lib/types";
 import { insertMessageOnce } from "@/lib/messages";
+import { notifyStaff } from "@/lib/push";
 
 export const runtime = "nodejs";
 // Room for the bot reply, which is generated after the response is sent.
@@ -83,6 +84,9 @@ export async function POST(req: Request) {
 
   // A retry of a message we already handled: don't trigger a second bot reply.
   if (duplicate) return NextResponse.json({ userMessage });
+
+  // Phone/desktop notification for the staff who can see this chat (after responding).
+  after(() => notifyStaff(conversationId, userMessage).catch((e) => console.error("[api/chat] push failed:", e)));
 
   // Only the bot auto-replies, and only while the conversation is in bot mode.
   if (conversation.status !== "bot") {

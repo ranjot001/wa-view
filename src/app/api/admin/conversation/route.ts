@@ -10,6 +10,8 @@ const schema = z.discriminatedUnion("action", [
   z.object({ conversationId: z.string().uuid(), action: z.enum(["claim", "release", "close", "reopen"]) }),
   // Admins only: give the chat to a staff member (null = unassign).
   z.object({ conversationId: z.string().uuid(), action: z.literal("assign"), staffId: z.string().uuid().nullable() }),
+  // Staff opened the chat: clear its unread badge and blue-tick the customer's messages.
+  z.object({ conversationId: z.string().uuid(), action: z.literal("read") }),
 ]);
 
 export async function POST(req: Request) {
@@ -29,6 +31,20 @@ export async function POST(req: Request) {
   if (!conv) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   if (!ctx.isOwner && conv.assigned_admin !== ctx.user.id) {
     return NextResponse.json({ error: "This chat isn't assigned to you" }, { status: 403 });
+  }
+
+  if (body.action === "read") {
+    const now = new Date().toISOString();
+    await Promise.all([
+      admin.from("conversations").update({ unread_count: 0 }).eq("id", body.conversationId).gt("unread_count", 0),
+      admin
+        .from("messages")
+        .update({ read_at: now })
+        .eq("conversation_id", body.conversationId)
+        .eq("sender_type", "user")
+        .is("read_at", null),
+    ]);
+    return NextResponse.json({ ok: true });
   }
 
   let patch: { status?: ConversationStatus; assigned_admin?: string | null };

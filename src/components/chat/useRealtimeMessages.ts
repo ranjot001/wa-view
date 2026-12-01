@@ -24,12 +24,16 @@ export function useRealtimeMessages(
   supabase: SupabaseClient,
   conversationId: string,
   initial: Message[],
-  initialStatus: ConversationStatus
+  initialStatus: ConversationStatus,
+  // Called for each message that arrives live (not for catch-up fetches), e.g. to play a sound.
+  onLiveMessage?: (m: Message) => void
 ) {
   const [messages, setMessages] = useState<UiMessage[]>(initial);
   const [status, setStatus] = useState<ConversationStatus>(initialStatus);
   const [connected, setConnected] = useState(true);
   const [gen, setGen] = useState(0); // bump to force a fresh channel
+  const onLive = useRef(onLiveMessage);
+  onLive.current = onLiveMessage;
 
   const upsertMany = useCallback((rows: Message[]) => {
     if (rows.length === 0) return;
@@ -84,7 +88,10 @@ export function useRealtimeMessages(
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
-        (payload) => upsert(payload.new as Message)
+        (payload) => {
+          upsert(payload.new as Message);
+          onLive.current?.(payload.new as Message);
+        }
       )
       .on(
         "postgres_changes",

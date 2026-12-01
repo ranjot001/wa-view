@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { disablePush } from "@/lib/notify";
 import { LogoTile } from "@/components/ui/Logo";
 import { BackIcon, PhoneIcon } from "@/components/ui/Icons";
 import type { ConversationStatus } from "@/lib/types";
@@ -23,6 +24,7 @@ export function ChatHeader({
   const online = status === "human";
 
   async function logout() {
+    await disablePush(); // the next number signed in here shouldn't get this chat's notifications
     await supabase.auth.signOut();
     router.replace("/verify");
     router.refresh();

@@ -7,6 +7,7 @@ import { uploadChatMedia } from "@/lib/upload";
 import type { Conversation, Message } from "@/lib/types";
 import { ChatHeader } from "./ChatHeader";
 import { InstallBanner } from "./InstallBanner";
+import { NotifyBanner } from "./NotifyBanner";
 import { InstallModal } from "./InstallModal";
 import { MessageList } from "./MessageList";
 import { Composer } from "./Composer";
@@ -27,6 +28,7 @@ import {
 import { formatPhone } from "@/lib/format";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { usePwaInstall } from "@/lib/pwa";
+import { playMessageSound, setAppBadge, shouldPlayInPage } from "@/lib/notify";
 
 const MODAL_SEEN_KEY = "book:install-modal-seen";
 // Turned off for now: don't pop the install popup automatically when the chat opens.
@@ -48,13 +50,24 @@ export function ChatClient({
   customerPhone: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
+  // Replies missed while the app was in the background ("(2) New message" tab title + icon badge).
+  const [missed, setMissed] = useState(0);
   const { messages, upsert, status, connected, addPending, failPending, retryPending, confirmPending } =
-    useRealtimeMessages(
-    supabase,
-    conversation.id,
-    initialMessages,
-    conversation.status
-  );
+    useRealtimeMessages(supabase, conversation.id, initialMessages, conversation.status, (m) => {
+      if (m.sender_type === "user") return;
+      if (shouldPlayInPage()) playMessageSound("message");
+      if (document.visibilityState !== "visible") setMissed((n) => n + 1);
+    });
+
+  useEffect(() => {
+    const seen = () => document.visibilityState === "visible" && setMissed(0);
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
+  useEffect(() => {
+    document.title = missed > 0 ? `(${missed}) New message · ${bookName}` : bookName;
+    setAppBadge(missed);
+  }, [missed, bookName]);
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -186,6 +199,7 @@ export function ChatClient({
         <ChatHeader bookName={bookName} supportName={supportName} status={status} onCall={startCall} />
         <ConnectionBar connected={connected} />
         <InstallBanner bookName={bookName} onInstall={() => setShowInstall(true)} />
+        <NotifyBanner />
         <MessageList
           messages={messages}
           onRetry={retry}

@@ -24,6 +24,9 @@ export interface Conversation {
   assigned_admin: string | null;
   ref_code: string | null; // agent link the customer arrived through (/r/<code>)
   last_message_at: string | null;
+  last_message_preview: string | null; // "Hi", "📷 Photo"… (set by the message trigger)
+  last_message_sender: SenderType | null;
+  unread_count: number; // customer messages staff haven't read yet
   created_at: string;
 }
 
@@ -43,6 +46,4 @@ export interface Message {
 // Conversation joined with the user's profile, used by the admin dashboard.
 export interface ConversationWithProfile extends Conversation {
   profile: Pick<Profile, "id" | "phone" | "display_name"> | null;
-  unread?: number;
-  last_message?: string | null;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { uploadChatMedia } from "@/lib/upload";
 import type { Conversation, ConversationStatus, Message, Profile } from "@/lib/types";
@@ -44,6 +44,29 @@ export function AdminThread({
   const [toast, setToast] = useState<string | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
   const [outbox] = useState(() => new Map<string, Record<string, unknown>>());
+
+  // Reading the chat clears its unread badge (for every staff member) and turns the
+  // customer's ticks blue. Re-runs when a new customer message arrives while it's open,
+  // and when the tab comes back to the front.
+  const unreadHere = messages.some((m) => m.sender_type === "user" && !m.read_at && !m.pending);
+  const lastCustomerMsg = [...messages].reverse().find((m) => m.sender_type === "user")?.id;
+  const [initialUnread] = useState(conversation.unread_count > 0);
+  useEffect(() => {
+    if (!unreadHere && !initialUnread) return;
+    let sent = false;
+    const mark = () => {
+      if (sent || document.visibilityState !== "visible") return;
+      sent = true;
+      fetch("/api/admin/conversation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: conversation.id, action: "read" }),
+      }).catch(() => {});
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [conversation.id, unreadHere, lastCustomerMsg, initialUnread]);
 
   async function action(body: Record<string, unknown>) {
     try {

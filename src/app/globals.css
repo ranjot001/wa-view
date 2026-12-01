@@ -171,3 +171,9 @@ body {
     radial-gradient(600px 400px at 50% 20%, rgba(235, 197, 106, 0.16), transparent 65%),
     linear-gradient(180deg, var(--ink-700), var(--ink-900) 55%, var(--ink-950));
 }
+
+/* New-message popup (staff panel) */
+@keyframes notify-in {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}

@@ -27,10 +27,14 @@ export const env = {
   turnUrl: () => process.env.NEXT_PUBLIC_TURN_URL || "",
   turnUsername: () => process.env.NEXT_PUBLIC_TURN_USERNAME || "",
   turnCredential: () => process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "",
+  // Web push (notifications). Blank = push turned off; in-app popups and sounds still work.
+  vapidPublicKey: () => process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",
 
   // Server-only
   supabaseServiceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY"),
   anthropicApiKey: () => required("ANTHROPIC_API_KEY"),
+  vapidPrivateKey: () => process.env.VAPID_PRIVATE_KEY || "",
+  vapidSubject: () => process.env.VAPID_SUBJECT || "mailto:support@example.com",
   // No key = no AI replies: customers get the admin's welcome message, then an agent.
   hasAnthropicKey: () => !!process.env.ANTHROPIC_API_KEY,
   anthropicModel: () => process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5",

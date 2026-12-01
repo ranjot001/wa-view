@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { disablePush } from "@/lib/notify";
 
 export function SignOutButton({ label = "Sign out" }: { label?: string }) {
   const router = useRouter();
@@ -9,6 +10,7 @@ export function SignOutButton({ label = "Sign out" }: { label?: string }) {
   return (
     <button
       onClick={async () => {
+        await disablePush(); // this device stops getting this account's notifications
         await supabase.auth.signOut();
         router.refresh();
       }}

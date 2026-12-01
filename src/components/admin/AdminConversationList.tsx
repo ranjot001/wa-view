@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Conversation, ConversationStatus, ConversationWithProfile } from "@/lib/types";
-import { formatPhone } from "@/lib/format";
-import { LocalTime } from "@/components/ui/LocalTime";
+import { dayLabel, formatPhone, formatTime } from "@/lib/format";
+import { LocalTime, useMounted } from "@/components/ui/LocalTime";
 import { SignOutButton } from "./SignOutButton";
+import { StaffAppButtons } from "./StaffAppButtons";
+import { setAppBadge } from "@/lib/notify";
 import type { StaffMember } from "@/lib/staff";
 import type { ActivityRow } from "@/app/api/admin/activity/route";
 import {
@@ -25,11 +27,12 @@ const STATUS_META: Record<ConversationStatus, { label: string; cls: string }> = 
   closed: { label: "Closed", cls: "bg-neutral-100 text-neutral-400" },
 };
 
-type Filter = ConversationStatus | "all" | "mine" | "unassigned";
-const OWNER_FILTERS: Filter[] = ["all", "mine", "unassigned", "pending_human", "human", "bot", "closed"];
-const AGENT_FILTERS: Filter[] = ["all", "pending_human", "human", "bot", "closed"];
-const FILTER_LABEL: Record<"all" | "mine" | "unassigned", string> = {
+type Filter = ConversationStatus | "all" | "unread" | "mine" | "unassigned";
+const OWNER_FILTERS: Filter[] = ["all", "unread", "mine", "unassigned", "pending_human", "human", "bot", "closed"];
+const AGENT_FILTERS: Filter[] = ["all", "unread", "pending_human", "human", "bot", "closed"];
+const FILTER_LABEL: Record<"all" | "unread" | "mine" | "unassigned", string> = {
   all: "All",
+  unread: "Unread",
   mine: "Mine",
   unassigned: "Unassigned",
 };
@@ -200,7 +203,9 @@ export function AdminConversationList({
   const q = query.trim().toLowerCase();
   const qDigits = q.replace(/\D/g, "");
   const shown = list.filter((c) => {
-    if (filter === "mine") {
+    if (filter === "unread") {
+      if (!c.unread_count) return false;
+    } else if (filter === "mine") {
       if (c.assigned_admin !== adminId) return false;
     } else if (filter === "unassigned") {
       if (c.assigned_admin) return false;
@@ -214,6 +219,13 @@ export function AdminConversationList({
     return (qDigits !== "" && phone.includes(qDigits)) || name.includes(q);
   });
   const waiting = list.filter((c) => c.status === "pending_human").length;
+  const unreadChats = list.filter((c) => c.unread_count > 0).length;
+
+  // WhatsApp-style "(3) Support Inbox" tab title and app-icon badge: chats with unread messages.
+  useEffect(() => {
+    document.title = unreadChats > 0 ? `(${unreadChats}) Support Inbox` : "Support Inbox";
+    setAppBadge(unreadChats);
+  }, [unreadChats]);
   const rangeMsgs = range ? shown.reduce((n, c) => n + (activity?.get(c.id)?.messages ?? 0), 0) : 0;
 
   // Export exactly what's on screen (date range + status filter + search).
@@ -251,6 +263,7 @@ export function AdminConversationList({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <StaffAppButtons />
           {isOwner && (
             <>
               <Link
@@ -289,7 +302,10 @@ export function AdminConversationList({
               filter === f ? "bg-[var(--wa-header)] text-white" : "bg-neutral-100 text-neutral-600"
             }`}
           >
-            {f === "all" || f === "mine" || f === "unassigned" ? FILTER_LABEL[f] : STATUS_META[f].label}
+            {f === "all" || f === "unread" || f === "mine" || f === "unassigned" ? FILTER_LABEL[f] : STATUS_META[f].label}
+            {f === "unread" && unreadChats > 0 && (
+              <span className="ml-1.5 rounded-full bg-[var(--wa-green)] px-1.5 text-[11px] font-bold text-white">{unreadChats}</span>
+            )}
           </button>
         ))}
       </div>
@@ -367,58 +383,85 @@ export function AdminConversationList({
       <ul className="divide-y">
         {shown.length === 0 && (
           <li className="px-4 py-10 text-center text-sm text-neutral-400">
-            {range ? "No customer messages in this period." : "No conversations."}
+            {range ? "No customer messages in this period." : filter === "unread" ? "All caught up — no unread chats." : "No conversations."}
           </li>
         )}
         {shown.map((c) => {
           const meta = STATUS_META[c.status];
+          const unread = c.unread_count > 0;
+          const act = range ? activity?.get(c.id) : undefined;
           return (
             <li key={c.id}>
               <Link
                 href={`/admin/conversations/${c.id}`}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50"
+                className={`flex items-center gap-3 px-4 py-3 hover:bg-neutral-50 ${unread ? "bg-emerald-50/40" : ""}`}
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--olive-soft)] font-semibold text-[var(--gold-700)]">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--olive-soft)] font-semibold text-[var(--gold-700)]">
                   {(c.profile?.phone ?? "?").slice(-2)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-neutral-800">
-                    {c.profile?.display_name || formatPhone(c.profile?.phone) || "Unknown"}
-                  </p>
-                  <p className="truncate text-sm text-neutral-500">
-                    {range && activity?.get(c.id) ? (
-                      <>
-                        {activity.get(c.id)!.messages} msg{activity.get(c.id)!.messages === 1 ? "" : "s"} · last{" "}
-                        {range.to.getTime() - range.from.getTime() > 86_400_000 && (
-                          <><LocalTime iso={activity.get(c.id)!.lastAt} as="day" />{" "}</>
-                        )}
-                        <LocalTime iso={activity.get(c.id)!.lastAt} />
-                      </>
-                    ) : c.last_message_at ? (
-                      <>Last activity <LocalTime iso={c.last_message_at} /></>
-                    ) : (
-                      "No messages yet"
+                  {/* Name ........ time */}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className={`truncate text-neutral-800 ${unread ? "font-semibold" : "font-medium"}`}>
+                      {c.profile?.display_name || formatPhone(c.profile?.phone) || "Unknown"}
+                    </p>
+                    {c.last_message_at && (
+                      <span className={`shrink-0 text-xs ${unread ? "font-semibold text-[var(--wa-green-deep)]" : "text-neutral-400"}`}>
+                        <LastTime iso={c.last_message_at} />
+                      </span>
                     )}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
-                    {meta.label}
-                  </span>
-                  {c.ref_code && (
-                    <span className="max-w-[120px] truncate rounded bg-sky-50 px-1.5 text-[11px] text-sky-700" title="Came in through this ad link">
-                      🔗 {c.ref_code}
-                    </span>
-                  )}
-                  {isOwner && (
-                    <span className="max-w-[120px] truncate text-[11px] text-neutral-500">
-                      {c.assigned_admin
-                        ? c.assigned_admin === adminId
-                          ? "👤 You"
-                          : `👤 ${staffName.get(c.assigned_admin) ?? "Agent"}`
-                        : "Unassigned"}
-                    </span>
-                  )}
+                  </div>
+                  {/* Latest message ........ unread badge */}
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <p className={`truncate text-sm ${unread ? "font-medium text-neutral-800" : "text-neutral-500"}`}>
+                      {c.last_message_preview ? (
+                        <>
+                          {c.last_message_sender === "admin" && <span className="text-neutral-400">You: </span>}
+                          {c.last_message_sender === "bot" && <span className="text-neutral-400">Bot: </span>}
+                          {c.last_message_preview}
+                        </>
+                      ) : c.last_message_at ? (
+                        <>Last activity <LocalTime iso={c.last_message_at} /></>
+                      ) : (
+                        "No messages yet"
+                      )}
+                    </p>
+                    {unread && (
+                      <span
+                        className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--wa-green)] px-1.5 text-[11px] font-bold text-white"
+                        title={`${c.unread_count} unread`}
+                      >
+                        {c.unread_count > 99 ? "99+" : c.unread_count}
+                      </span>
+                    )}
+                  </div>
+                  {/* Status · ad link · assignee (+ messages in the picked date range) */}
+                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className={`rounded-full px-2 py-0.5 font-medium ${meta.cls}`}>{meta.label}</span>
+                    {c.ref_code && (
+                      <span className="max-w-[120px] truncate rounded bg-sky-50 px-1.5 text-sky-700" title="Came in through this ad link">
+                        🔗 {c.ref_code}
+                      </span>
+                    )}
+                    {isOwner && (
+                      <span className="max-w-[120px] truncate text-neutral-500">
+                        {c.assigned_admin
+                          ? c.assigned_admin === adminId
+                            ? "👤 You"
+                            : `👤 ${staffName.get(c.assigned_admin) ?? "Agent"}`
+                          : "Unassigned"}
+                      </span>
+                    )}
+                    {act && (
+                      <span className="text-neutral-500">
+                        · {act.messages} msg{act.messages === 1 ? "" : "s"} in range, last{" "}
+                        {range!.to.getTime() - range!.from.getTime() > 86_400_000 && (
+                          <><LocalTime iso={act.lastAt} as="day" />{" "}</>
+                        )}
+                        <LocalTime iso={act.lastAt} />
+                      </span>
+                    )}
+                  </div>
                 </div>
               </Link>
             </li>
@@ -427,4 +470,12 @@ export function AdminConversationList({
       </ul>
     </main>
   );
+}
+
+// WhatsApp list time: "14:05" today, then "Yesterday", then the date (viewer's timezone).
+function LastTime({ iso }: { iso: string }) {
+  const mounted = useMounted();
+  if (!mounted) return <time dateTime={iso} />;
+  const day = dayLabel(iso);
+  return <time dateTime={iso}>{day === "Today" ? formatTime(iso) : day}</time>;
 }
