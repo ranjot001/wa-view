@@ -1,12 +1,17 @@
-import type { MetadataRoute } from "next";
 import { getSettings } from "@/lib/settings";
 
-// Served at /manifest.webmanifest. The installed app is named after the admin's book name.
+// Customer app manifest, served at /manifest.webmanifest. The installed app is named after
+// the admin's book name.
+//
+// This is a route handler on purpose, not Next's file-based app/manifest.ts: a file-based
+// manifest overrides every layout's `manifest` setting, which made the staff panel
+// install as the customer app. Now the root layout links this file and
+// src/app/admin/layout.tsx links /staff.webmanifest instead.
 export const dynamic = "force-dynamic";
 
-export default async function manifest(): Promise<MetadataRoute.Manifest> {
+export async function GET() {
   const { bookName } = await getSettings();
-  return {
+  const manifest = {
     id: "/",
     name: bookName,
     short_name: bookName.length > 12 ? bookName.split(" ")[0] : bookName,
@@ -22,4 +27,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
       { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
+  return new Response(JSON.stringify(manifest), {
+    headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=300" },
+  });
 }

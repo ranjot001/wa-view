@@ -16,10 +16,14 @@ export default async function ChatPage() {
 
   // Ensure a conversation exists for this user. Customers can't write tables directly
   // (migration 0003), so create it with the service role, scoped to this user's id.
-  const [{ data: existing }, settings] = await Promise.all([
+  const [{ data: existing }, settings, { data: me }] = await Promise.all([
     supabase.from("conversations").select("*").eq("user_id", user.id).maybeSingle<Conversation>(),
     getSettings(),
+    supabase.from("profiles").select("is_admin").eq("id", user.id).maybeSingle<{ is_admin: boolean }>(),
   ]);
+  // Staff opening the customer app (e.g. it was installed instead of the staff app) go to
+  // their inbox, not a customer chat of their own.
+  if (me?.is_admin) redirect("/admin/conversations");
   let conversation = existing;
 
   if (!conversation) {
