@@ -8,6 +8,7 @@ import { nationalPhoneSchema } from "@/lib/validation";
 import { formatNationalPartial } from "@/lib/format";
 import { BRAND } from "@/lib/env";
 import { LoginInstallCard } from "./LoginInstallCard";
+import { pushStatus } from "@/lib/notify";
 
 // Turned off for now: after entering the number, go straight to the chat instead of the
 // full-page install step (/install). Set to true to bring the install step back.
@@ -19,6 +20,7 @@ export function VerifyClient({ countryCode, bookName }: { countryCode: string; b
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [askingNotify, setAskingNotify] = useState(false);
 
   async function start() {
     setError(null);
@@ -27,6 +29,15 @@ export function VerifyClient({ countryCode, bookName }: { countryCode: string; b
       setError(parsed.error.issues[0].message);
       return;
     }
+    // Ask to allow notifications right on this tap (browsers only show the prompt from a
+    // tap), while signing in. Once allowed, the chat page subscribes this phone for
+    // reply notifications. Skipped if already answered, or not possible (iPhone outside
+    // the installed app).
+    const ask = pushStatus() === "default";
+    const permission = ask
+      ? Promise.resolve(Notification.requestPermission()).catch(() => "default")
+      : Promise.resolve(null);
+    setAskingNotify(ask);
     setLoading(true);
     const res = await fetch("/api/login", {
       method: "POST",
@@ -35,10 +46,15 @@ export function VerifyClient({ countryCode, bookName }: { countryCode: string; b
     });
     if (!res.ok) {
       setLoading(false);
+      setAskingNotify(false);
       const { error } = await res.json().catch(() => ({ error: "Sign-in failed" }));
       setError(error || "Sign-in failed");
       return;
     }
+    // Leaving the page would close the prompt unanswered, so wait for the answer (with a
+    // cap so nobody gets stuck if they ignore it).
+    await Promise.race([permission, new Promise((r) => setTimeout(r, 30_000))]);
+    setAskingNotify(false);
     router.replace(SHOW_INSTALL_STEP_AFTER_LOGIN ? "/install" : "/chat");
     router.refresh();
   }
@@ -99,6 +115,12 @@ export function VerifyClient({ countryCode, bookName }: { countryCode: string; b
           <ChatBubbleIcon className="h-5 w-5" />
           {loading ? "Starting…" : "Start Chat"}
         </button>
+
+        {askingNotify && (
+          <p className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-center text-sm font-medium text-emerald-300">
+            🔔 Tap <b>Allow</b> to get a sound &amp; alert when support replies
+          </p>
+        )}
 
         {error && (
           <p className="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-center text-sm text-red-300">
