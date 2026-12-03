@@ -122,6 +122,7 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
           <p className="mt-1 text-sm text-neutral-500">
             Assign chats from the chat screen (“Assign to”), or give each person their ad link —
             customers who come through it are assigned to them automatically. You still see every chat.
+            Add a Meta Pixel to a link to track that agent&apos;s ads (page views + Start Chat as a Lead).
           </p>
           <ul className="mt-4 divide-y">
             {staff.map((s) => (
@@ -150,6 +151,15 @@ export function AdminStaff({ initial, meId }: { initial: StaffMember[]; meId: st
                   disabled={saving}
                   onSave={(code) => call("PATCH", { id: s.id, refCode: code }, code ? `Link updated: /r/${code}` : "Link removed")}
                 />
+                {s.refCode && (
+                  <AgentPixel
+                    member={s}
+                    disabled={saving}
+                    onSave={(px) =>
+                      call("PATCH", { id: s.id, metaPixelId: px }, px ? `Meta Pixel saved for /r/${s.refCode}` : "Meta Pixel removed")
+                    }
+                  />
+                )}
                 <div className="mt-2 flex flex-wrap gap-2 pl-[52px] text-sm">
                   {resetFor === s.id ? (
                     <>
@@ -287,6 +297,72 @@ function AgentLink({
       >
         {member.refCode ? "Edit" : "Add link"}
       </button>
+    </div>
+  );
+}
+
+// The Meta Pixel for this member's ad link. Paste the pixel ID or Meta's whole pixel code.
+function AgentPixel({
+  member,
+  disabled,
+  onSave,
+}: {
+  member: StaffMember;
+  disabled: boolean;
+  onSave: (pixel: string | null) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+
+  if (editing) {
+    return (
+      <div className="mt-2 space-y-2 pl-[52px] text-sm">
+        <textarea
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          rows={3}
+          autoFocus
+          placeholder="Meta Pixel ID (e.g. 1664806912008704) or paste the whole <!-- Meta Pixel Code --> block"
+          className="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono text-[12px]"
+        />
+        <div className="flex gap-2">
+          <button
+            disabled={disabled || !value.trim()}
+            onClick={async () => {
+              if (await onSave(value)) setEditing(false);
+            }}
+            className="rounded-lg bg-[var(--wa-header)] px-3 py-1 text-white disabled:opacity-60"
+          >
+            Save pixel
+          </button>
+          <button onClick={() => setEditing(false)} className="px-2 py-1 text-neutral-500">Cancel</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-[52px] text-sm">
+      <span className="text-neutral-500">Meta Pixel:</span>
+      {member.metaPixelId ? (
+        <code className="rounded-md bg-blue-50 px-2 py-0.5 text-[13px] text-blue-700">{member.metaPixelId}</code>
+      ) : (
+        <span className="text-neutral-400">none</span>
+      )}
+      <button
+        onClick={() => {
+          setValue(member.metaPixelId ?? "");
+          setEditing(true);
+        }}
+        className="text-[var(--wa-header)] underline-offset-2 hover:underline"
+      >
+        {member.metaPixelId ? "Change" : "Add pixel"}
+      </button>
+      {member.metaPixelId && (
+        <button disabled={disabled} onClick={() => onSave(null)} className="text-red-600 underline-offset-2 hover:underline">
+          Remove
+        </button>
+      )}
     </div>
   );
 }

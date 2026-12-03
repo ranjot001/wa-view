@@ -48,6 +48,10 @@ staff accounts). An admin manages the team at **/admin/staff**:
 - **Admin** — sees every chat, assigns chats ("Assign to" on a chat), manages staff and settings.
 - **Agent** — sees only the chats assigned to them; incoming calls ring only for those chats.
 - **Remove** blocks the login and sends their open chats back to the waiting queue.
+- **Meta Pixel** (per ad link) — run `supabase/migrations/0008_agent_pixels.sql`, then paste an
+  agent's pixel ID (or Meta's whole pixel code) under their link. Visitors from that link get
+  the pixel on every page for 30 days: PageView, **Start Chat** = `Lead`, **Call** = `Contact`.
+  Other visitors get no pixel. The latest ad link clicked decides which pixel.
 
 The very first admin still has to be made by hand: Supabase → Authentication → Users →
 **Add user** (tick "Auto confirm"), then in the SQL editor:

@@ -1,5 +1,6 @@
 "use client";
 
+import { trackPixel } from "@/lib/pixel";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -162,7 +163,10 @@ export function ChatClient({
     }
   }
 
-  const startCall = () => call.startCall(conversation.id);
+  const startCall = () => {
+    trackPixel("Contact", { content_name: "Call support" });
+    call.startCall(conversation.id);
+  };
   const last = messages[messages.length - 1];
 
   return (

@@ -7,24 +7,37 @@ export interface StaffMember {
   email: string | null;
   role: StaffRole;
   refCode: string | null; // ad link: /r/<refCode>
+  metaPixelId: string | null; // Meta Pixel for visitors from that link
 }
+
+type Row = {
+  id: string;
+  display_name: string | null;
+  email: string | null;
+  staff_role: StaffRole | null;
+  ref_code: string | null;
+  meta_pixel_id?: string | null;
+};
 
 // Every staff account (admins + agents), for assignment menus and the staff page.
 export async function listStaff(): Promise<StaffMember[]> {
-  const { data } = await createAdminClient()
-    .from("profiles")
-    .select("id, display_name, email, staff_role, ref_code")
-    .eq("is_admin", true)
-    .order("display_name", { ascending: true })
-    .returns<
-      { id: string; display_name: string | null; email: string | null; staff_role: StaffRole | null; ref_code: string | null }[]
-    >();
-  return (data ?? []).map((p) => ({
+  const query = (cols: string) =>
+    createAdminClient()
+      .from("profiles")
+      .select(cols)
+      .eq("is_admin", true)
+      .order("display_name", { ascending: true })
+      .returns<Row[]>();
+  let res = await query("id, display_name, email, staff_role, ref_code, meta_pixel_id");
+  // Before migration 0008 there's no pixel column — still list the team.
+  if (res.error) res = await query("id, display_name, email, staff_role, ref_code");
+  return (res.data ?? []).map((p) => ({
     id: p.id,
     name: p.display_name || p.email || "Staff",
     email: p.email,
     role: p.staff_role ?? "admin",
     refCode: p.ref_code,
+    metaPixelId: p.meta_pixel_id ?? null,
   }));
 }
 

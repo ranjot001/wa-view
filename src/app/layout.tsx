@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorker } from "@/components/ui/ServiceWorker";
 import { getSettings } from "@/lib/settings";
+import { cookies } from "next/headers";
+import { MetaPixel } from "@/components/ui/MetaPixel";
+import { PIXEL_COOKIE, validPixelId } from "@/lib/pixel";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { bookName } = await getSettings();
@@ -21,9 +24,11 @@ export const viewport: Viewport = {
   maximumScale: 1,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // Only visitors who came through an agent link with a Meta Pixel (set on /admin/staff) get one.
+  const pixelId = validPixelId((await cookies()).get(PIXEL_COOKIE)?.value);
   return (
     <html lang="en">
       <head>
@@ -35,6 +40,7 @@ export default function RootLayout({
               "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__bip=e;});",
           }}
         />
+        {pixelId && <MetaPixel pixelId={pixelId} />}
       </head>
       <body className="antialiased">
         {children}

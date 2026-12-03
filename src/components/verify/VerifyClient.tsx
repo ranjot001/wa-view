@@ -9,6 +9,7 @@ import { formatNationalPartial } from "@/lib/format";
 import { BRAND } from "@/lib/env";
 import { LoginInstallCard } from "./LoginInstallCard";
 import { pushStatus } from "@/lib/notify";
+import { trackPixel } from "@/lib/pixel";
 
 // Turned off for now: after entering the number, go straight to the chat instead of the
 // full-page install step (/install). Set to true to bring the install step back.
@@ -51,6 +52,8 @@ export function VerifyClient({ countryCode, bookName }: { countryCode: string; b
       setError(error || "Sign-in failed");
       return;
     }
+    // Start Chat button → "Lead" on the agent's Meta Pixel (only for visitors from a pixel ad link).
+    trackPixel("Lead", { content_name: "Start Chat" });
     // Leaving the page would close the prompt unanswered, so wait for the answer (with a
     // cap so nobody gets stuck if they ignore it).
     await Promise.race([permission, new Promise((r) => setTimeout(r, 30_000))]);
