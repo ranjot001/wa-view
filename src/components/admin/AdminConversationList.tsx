@@ -80,9 +80,23 @@ export function AdminConversationList({
   const [activity, setActivity] = useState<Map<string, ActivityRow> | null>(null);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
+  // The India date right now. Re-checked every minute (and when the app comes back to the
+  // front) so "Today" rolls over at midnight IST even if the inbox was left open overnight.
+  const [today, setToday] = useState(() => toInputDate(new Date()));
+  useEffect(() => {
+    const check = () => setToday(toInputDate(new Date()));
+    const t = setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
   const range = useMemo(
     () => presetRange(preset, customFrom, customTo),
-    [preset, customFrom, customTo]
+    // `today` isn't read here, but a new day must recompute "Today"/"Yesterday"/"Last 7 days".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [preset, customFrom, customTo, today]
   );
   const reqId = useRef(0);
   const listRef = useRef(list);
@@ -236,10 +250,10 @@ export function AdminConversationList({
     if (range && activity) {
       downloadCsv(
         `contacts_${rangeSlug(range)}.csv`,
-        ["Name", "Phone", "Messages", "First message", "Last message", "Status", "Assigned to", "Came from link"],
+        ["Name", "Phone", "Messages", "From customer", "First message", "Last message", "Status", "Assigned to", "Came from link"],
         shown.map((c) => {
           const a = activity.get(c.id)!;
-          return [name(c), phone(c), a.messages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label, owner(c), c.ref_code ?? ""];
+          return [name(c), phone(c), a.messages, a.customerMessages, csvTime(a.firstAt), csvTime(a.lastAt), STATUS_META[c.status].label, owner(c), c.ref_code ?? ""];
         })
       );
     } else {
@@ -333,7 +347,7 @@ export function AdminConversationList({
               <input
                 type="date"
                 value={customFrom}
-                max={toInputDate(new Date())}
+                max={today}
                 onChange={(e) => setCustomFrom(e.target.value)}
                 className="rounded-lg border border-neutral-200 px-2 py-1 text-neutral-800"
               />
@@ -343,7 +357,7 @@ export function AdminConversationList({
               <input
                 type="date"
                 value={customTo}
-                max={toInputDate(new Date())}
+                max={today}
                 onChange={(e) => setCustomTo(e.target.value)}
                 className="rounded-lg border border-neutral-200 px-2 py-1 text-neutral-800"
               />
@@ -382,7 +396,7 @@ export function AdminConversationList({
       <ul className="divide-y">
         {shown.length === 0 && (
           <li className="px-4 py-10 text-center text-sm text-neutral-400">
-            {range ? "No customer messages in this period." : filter === "unread" ? "All caught up — no unread chats." : "No conversations."}
+            {range ? "No chats in this period." : filter === "unread" ? "All caught up — no unread chats." : "No conversations."}
           </li>
         )}
         {shown.map((c) => {

@@ -69,6 +69,28 @@ export function ChatClient({
     document.title = missed > 0 ? `(${missed}) New message · ${bookName}` : bookName;
     setAppBadge(missed);
   }, [missed, bookName]);
+  // Seen receipts: while this chat is on screen, mark support's messages as seen so staff
+  // get blue double ticks. Re-runs when a new reply arrives and when the app returns to
+  // the front (a reply that landed in the background isn't "seen" until then).
+  const unseenReply = messages.some((m) => m.sender_type !== "user" && !m.read_at && !m.pending);
+  const lastReplyId = [...messages].reverse().find((m) => m.sender_type !== "user")?.id;
+  useEffect(() => {
+    if (!unseenReply) return;
+    let sent = false;
+    const mark = () => {
+      if (sent || document.visibilityState !== "visible") return;
+      sent = true;
+      fetch("/api/chat/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: conversation.id }),
+      }).catch(() => {});
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [conversation.id, unseenReply, lastReplyId]);
+
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);

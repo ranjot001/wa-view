@@ -3,7 +3,7 @@
 import Image from "next/image";
 import type { UiMessage } from "./useRealtimeMessages";
 import { LocalTime } from "@/components/ui/LocalTime";
-import { CheckDouble, FileIcon } from "@/components/ui/Icons";
+import { CheckDouble, CheckSingle, FileIcon } from "@/components/ui/Icons";
 import { VoiceMessage } from "./VoiceMessage";
 
 // `mine` = rendered on the right (current viewer's own side).
@@ -67,12 +67,13 @@ export function MessageBubble({
         <span className="float-right ml-2 mt-1 flex select-none items-center gap-1 text-[10px] text-neutral-500">
           <LocalTime iso={m.created_at} />
           {mine && m.pending === "sending" && <ClockIcon />}
-          {mine && !m.pending && (
-            <CheckDouble
-              className="h-3.5 w-3.5"
-              style={{ color: m.read_at ? "var(--wa-tick)" : "#9aa0a6" }}
-            />
-          )}
+          {/* Ticks: one grey = sent, not seen yet · two blue = seen by the other side. */}
+          {mine && !m.pending &&
+            (m.read_at ? (
+              <CheckDouble className="h-3.5 w-3.5" style={{ color: "var(--wa-tick)" }} aria-label="Seen" />
+            ) : (
+              <CheckSingle className="h-3.5 w-3.5" style={{ color: "#9aa0a6" }} aria-label="Sent" />
+            ))}
         </span>
         {m.pending === "failed" && (
           <button

@@ -68,6 +68,12 @@ export const PauseIcon = (p: P) => (
   <svg viewBox="0 0 24 24" fill="currentColor" {...p}><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
 );
 
+export const CheckSingle = (p: P) => (
+  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" {...p}>
+    <path d="M3 9.5l3.5 3.5L14 5.5" />
+  </svg>
+);
+
 export const CheckDouble = (p: P) => (
   <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" {...p}>
     <path d="M1 9l3.5 3.5L11 6" />

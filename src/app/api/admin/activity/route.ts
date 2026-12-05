@@ -6,16 +6,18 @@ import type { ConversationStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-// Customers who messaged in a time window: GET /api/admin/activity?from=ISO&to=ISO
-// The browser sends the window already converted from the admin's local dates, so
-// "Today" means today in the admin's timezone, not the server's (UTC).
+// Chats with any activity in a time window: GET /api/admin/activity?from=ISO&to=ISO
+// Any message counts — the customer's, staff's or the bot's (a new customer's chat starts
+// with the bot's welcome) — so "Today" lists every chat that was active today, not only
+// the ones where the customer typed. The browser sends the window as India-time days.
 
 export interface ActivityRow {
   conversationId: string;
   phone: string | null;
   name: string | null;
   status: ConversationStatus;
-  messages: number; // customer messages inside the window
+  messages: number; // all messages inside the window
+  customerMessages: number; // of which sent by the customer
   firstAt: string;
   lastAt: string;
 }
@@ -41,26 +43,28 @@ export async function GET(req: Request) {
   const { from, to } = parsed.data;
   const admin = createAdminClient();
 
-  // 1) Customer messages in the window, aggregated per conversation.
-  const agg = new Map<string, { messages: number; firstAt: string; lastAt: string }>();
+  // 1) Messages in the window, aggregated per conversation.
+  const agg = new Map<string, { messages: number; customerMessages: number; firstAt: string; lastAt: string }>();
   let truncated = false;
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await admin
       .from("messages")
-      .select("conversation_id, created_at")
-      .eq("sender_type", "user")
+      .select("conversation_id, created_at, sender_type")
       .gte("created_at", from)
       .lt("created_at", to)
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true }) // stable paging when timestamps tie
       .range(offset, offset + PAGE - 1);
     if (error) return NextResponse.json({ error: "Query failed" }, { status: 500 });
     for (const m of data) {
+      const fromCustomer = m.sender_type === "user" ? 1 : 0;
       const a = agg.get(m.conversation_id);
       if (a) {
         a.messages++;
+        a.customerMessages += fromCustomer;
         a.lastAt = m.created_at;
       } else {
-        agg.set(m.conversation_id, { messages: 1, firstAt: m.created_at, lastAt: m.created_at });
+        agg.set(m.conversation_id, { messages: 1, customerMessages: fromCustomer, firstAt: m.created_at, lastAt: m.created_at });
       }
     }
     if (data.length < PAGE) break;
