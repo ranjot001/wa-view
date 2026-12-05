@@ -1,5 +1,6 @@
-// Date-range helpers for the admin inbox. All ranges are in the viewer's local timezone
-// and are half-open: [from, to).
+// Date-range helpers for the admin inbox. All ranges are India days (IST), whatever the
+// viewer's device timezone, and are half-open: [from, to).
+import { formatDate, istMidnight, istParts, istStartOfDay } from "@/lib/format";
 
 export type RangePreset = "any" | "today" | "yesterday" | "7d" | "30d" | "custom";
 
@@ -8,17 +9,19 @@ export interface DateRange {
   to: Date;
 }
 
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const startOfDay = istStartOfDay;
+// IST has no daylight saving, so a day is always 24h.
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
-// "YYYY-MM-DD" (what <input type="date"> uses) <-> local Date
+// "YYYY-MM-DD" (what <input type="date"> uses) <-> midnight in India on that date
 export function toInputDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const t = istParts(d);
+  return `${t.year}-${p(t.month + 1)}-${p(t.day)}`;
 }
 export function fromInputDate(s: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  return m ? istMidnight(+m[1], +m[2] - 1, +m[3]) : null;
 }
 
 // Custom range: both ends are inclusive calendar days.
@@ -46,7 +49,7 @@ export function presetRange(preset: RangePreset, customFrom?: string, customTo?:
 }
 
 export function rangeLabel(r: DateRange): string {
-  const fmt = (d: Date) => d.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" });
+  const fmt = formatDate;
   const last = addDays(r.to, -1);
   return toInputDate(r.from) === toInputDate(last) ? fmt(r.from) : `${fmt(r.from)} – ${fmt(last)}`;
 }

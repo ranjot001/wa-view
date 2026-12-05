@@ -12,7 +12,7 @@ export function useMounted(): boolean {
   return mounted;
 }
 
-// A timestamp shown in the viewer's local timezone ("14:05", or "Today"/"Yesterday"/date).
+// A timestamp in India time ("14:05", or "Today"/"Yesterday"/date).
 export function LocalTime({ iso, as = "time" }: { iso: string; as?: "time" | "day" }) {
   const mounted = useMounted();
   return <time dateTime={iso}>{mounted ? (as === "day" ? dayLabel(iso) : formatTime(iso)) : ""}</time>;

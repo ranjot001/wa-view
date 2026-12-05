@@ -46,12 +46,11 @@ const PRESETS: { key: RangePreset; label: string }[] = [
   { key: "custom", label: "Pick dates" },
 ];
 
-// "2026-11-28 14:05" in the viewer's timezone — Excel/Sheets read this as a date-time.
+// "2026-11-28 14:05" in India time — Excel/Sheets read this as a date-time.
 function csvTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${toInputDate(d)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${toInputDate(d)} ${formatTime(iso)}`;
 }
 
 export function AdminConversationList({
@@ -472,7 +471,7 @@ export function AdminConversationList({
   );
 }
 
-// WhatsApp list time: "14:05" today, then "Yesterday", then the date (viewer's timezone).
+// WhatsApp list time: "14:05" today, then "Yesterday", then the date (India time).
 function LastTime({ iso }: { iso: string }) {
   const mounted = useMounted();
   if (!mounted) return <time dateTime={iso} />;
